@@ -37,6 +37,8 @@ jobs:
         run: |
           echo '-keep class com.cloudwebrtc.webrtc.** { *; }' >> android/app/proguard-rules.pro
           echo '-keep class org.webrtc.** { *; }' >> android/app/proguard-rules.pro
+      - name: Skip Android lint (it crashes the release build)
+        run: echo 'allprojects { tasks.configureEach { if (name.startsWith("lint")) { enabled = false } } }' >> android/build.gradle.kts
       - name: Fixed signing key
         run: |
           mkdir -p ~/.android
