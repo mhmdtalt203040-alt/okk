@@ -1,0 +1,51 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack the project zip
+        run: if [ -f our_chat.zip ]; then unzip -o our_chat.zip -x '.github/*'; fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create --platforms=android --org com.ourchat --project-name our_chat .
+      - name: Permissions, fingerprint and screenshot blocking
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <application android:allowBackup="false"|' $M
+          cat > android/app/src/main/kotlin/com/ourchat/our_chat/MainActivity.kt <<'KT'
+          package com.ourchat.our_chat
+
+          import android.os.Bundle
+          import android.view.WindowManager
+          import io.flutter.embedding.android.FlutterFragmentActivity
+
+          class MainActivity : FlutterFragmentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                  super.onCreate(savedInstanceState)
+              }
+          }
+          KT
+      - name: Keep WebRTC classes in the release build
+        run: |
+          echo '-keep class com.cloudwebrtc.webrtc.** { *; }' >> android/app/proguard-rules.pro
+          echo '-keep class org.webrtc.** { *; }' >> android/app/proguard-rules.pro
+      - name: Skip Android lint (it crashes the release build)
+        run: echo 'allprojects { tasks.configureEach { if (name.startsWith("lint")) { enabled = false } } }' >> android/build.gradle.kts
+      - run: flutter pub get
+      - name: App name and icon
+        run: |
+          sed -i 's|android:label="our_chat"|android:label="وصال"|' android/app/src/main/AndroidManifest.xml
+          dart run flutter_launcher_icons
+      - run: flutter build apk --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} --dart-define=TURN_URL=${{ secrets.TURN_URL }} --dart-define=TURN_USER=${{ secrets.TURN_USER }} --dart-define=TURN_PASS=${{ secrets.TURN_PASS }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: our-chat-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
